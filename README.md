@@ -364,6 +364,45 @@ This repository includes a `render.yaml` blueprint.
 6. Update `API_URL` (and `APP_URL` if the frontend moves) in the Render
    dashboard after the first deploy and redeploy.
 
+### Point the local frontend at the deployed API
+
+The browser must send the session cookie on every API request:
+
+```js
+fetch(`${import.meta.env.VITE_API_URL}/animals`, { credentials: 'include' })
+```
+
+Set `VITE_API_URL` to the Render URL (for example
+`https://carezone-api.onrender.com`). Two things commonly break this:
+
+- **The Origin must match exactly.** `http://localhost:5173` and
+  `http://127.0.0.1:5173` are different origins. Add the one the browser
+  actually uses to `CORS_ORIGINS` in Render.
+- **Third-party cookies.** Because `localhost` and `onrender.com` are different
+  sites, the browser treats the session cookie as third-party. Chrome may block
+  it depending on the user's cookie settings. If login does not persist, proxy
+  the API through the Vite dev server instead so the browser sees a same-origin
+  request:
+
+  ```js
+  // vite.config.js
+  export default defineConfig({
+    server: {
+      proxy: {
+        '/api': {
+          target: 'https://carezone-api.onrender.com',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api/, ''),
+        },
+      },
+    },
+  })
+  ```
+
+  Then call the API with a relative base URL (`/api`) and `credentials: 'include'`.
+  This avoids third-party cookie restrictions entirely. With a proxy you can
+  also set `SESSION_SAME_SITE=lax`.
+
 Free-tier warnings:
 
 - The service sleeps after ~15 minutes of inactivity; the first request after
