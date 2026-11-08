@@ -1,0 +1,86 @@
+# ---------------------------------------------------------------------------
+# Render Blueprint for the Carezone Adoption Center API
+#
+# Deploy: push this repository to GitHub, then in Render choose
+# "New +" -> "Blueprint" and select the repository.
+#
+# Free tier notes:
+#  - The service sleeps after ~15 minutes of inactivity and cold-starts on
+#    the next request (the first request can take 30-60 seconds).
+#  - The filesystem is ephemeral. Files uploaded to public/uploads are lost
+#    on every deploy/restart. Use Cloudinary/S3 or a paid persistent disk if
+#    uploads must survive.
+# ---------------------------------------------------------------------------
+services:
+  - type: web
+    name: carezone-api
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: LOG_LEVEL
+        value: info
+      - key: TZ
+        value: Asia/Manila
+
+      # Sessions / cookies. SameSite=None + Secure is required because the
+      # frontend (localhost:5173 or another host) is a different site.
+      - key: SESSION_DRIVER
+        value: cookie
+      - key: SESSION_SAME_SITE
+        value: none
+      - key: TRUST_PROXY
+        value: "true"
+
+      # Only these frontend origins may call the API with credentials.
+      # Add your deployed frontend URL here when you publish it.
+      - key: CORS_ORIGINS
+        value: http://localhost:5173
+
+      # Generated once by Render and kept secret.
+      - key: APP_KEY
+        generateValue: true
+
+      # Set these in the Render dashboard (marked as secret prompts).
+      - key: MONGODB_CONNECTION
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: API_URL
+        sync: false
+
+      # Optional: PayMongo GCash payments.
+      - key: PAYMONGO_SECRET_KEY
+        sync: false
+      - key: PAYMONGO_PUBLIC_KEY
+        sync: false
+      - key: PAYMONGO_WEBHOOK_SECRET
+        sync: false
+
+      # Optional: SMTP. Without it, verification/reset links only appear in
+      # the Render logs.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_SECURE
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM_ADDRESS
+        sync: false
+      - key: MAIL_FROM_NAME
+        sync: false
+      - key: REQUIRE_EMAIL_VERIFICATION
+        value: "false"
