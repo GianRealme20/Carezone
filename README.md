@@ -1,10 +1,24 @@
 # Carezone Adoption Center API
 
 Mobile/web-based animal welfare system for stray cats and dogs in Iloilo City.
-Built with **AdonisJS 6** + **MongoDB (Mongoose)**.
+Built with **AdonisJS 6** + **MongoDB (Mongoose)**, with a React web app in
+`frontend/`.
 
-This repository is the **backend API**. A separate frontend/mobile client can
-consume the endpoints listed below.
+## Run it online (the real system)
+
+The deployed app is **https://carezone-web.onrender.com**. Both the API and the
+web app are deployed from this repository via `render.yaml`. The web host
+rewrites `/api/*` to the API service, so the browser only ever talks to one
+public host — that is what makes sign-in cookies and Google OAuth work on any
+phone or browser without localhost.
+
+You do **not** need any `localhost` command to use the system. To publish a
+change, commit and push to `main`; Render rebuilds both services. Set
+`MONGODB_CONNECTION`, `GOOGLE_CLIENT_ID`, and `GOOGLE_CLIENT_SECRET` once in the
+Render dashboard (see the deployment section below).
+
+If the public address ever changes, update `APP_URL`, `GOOGLE_CALLBACK_URL`,
+and `CORS_ORIGINS` together, plus the redirect URI in Google Cloud Console.
 
 ---
 
@@ -16,18 +30,25 @@ consume the endpoints listed below.
 
 ---
 
-## 2. Setup
+## 2. Local development (optional)
+
+This section is only for changing the code locally. The deployed system does
+not use any of it.
 
 ```bash
 npm install
 ```
 
-Copy `.env.example` to `.env` if `.env` does not exist, then set:
+`.env.example` is the **production** template. For a local copy, keep your
+existing `.env` or copy it and replace the public URLs with local values:
 
 ```env
 MONGODB_CONNECTION=mongodb://localhost:27017/carezone
 APP_KEY=<generate with: node ace generate:key>
 SESSION_DRIVER=cookie
+APP_URL=http://localhost:5173
+GOOGLE_CALLBACK_URL=http://localhost:5173/api/auth/google/callback
+CORS_ORIGINS=http://localhost:5173
 ```
 
 Optional integrations:
@@ -47,6 +68,7 @@ PAYMONGO_WEBHOOK_SECRET=
 
 # SMTP. When SMTP_HOST is blank, verification/reset links are printed to the
 # server log instead of being emailed.
+# Gmail: SMTP_HOST=smtp.gmail.com, SMTP_PORT=587, SMTP_PASSWORD=<app password>
 SMTP_HOST=
 SMTP_PORT=587
 SMTP_SECURE=false
@@ -56,6 +78,12 @@ MAIL_FROM_ADDRESS=no-reply@carezone.local
 MAIL_FROM_NAME=Carezone Adoption Center
 # Set to true to block login until the email address is verified.
 REQUIRE_EMAIL_VERIFICATION=false
+
+# Google OAuth ("Continue with Google"). Leave blank to disable the button.
+# Authorized redirect URI: http://localhost:5173/api/auth/google/callback
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_CALLBACK_URL=http://localhost:5173/api/auth/google/callback
 ```
 
 Browser/deployment settings:
@@ -84,6 +112,48 @@ npm run dev
 
 The API runs on <http://localhost:3333>.
 Health check: <http://localhost:3333/health>
+
+### Web frontend (login page + dashboard)
+
+A React + TypeScript frontend lives in [`frontend/`](./frontend/README.md). It
+contains the sign-in screen, dashboard, and animal list.
+
+**Start everything with one command** (from the project root):
+
+```bash
+npm install                 # first time only
+npm install --prefix frontend  # first time only
+npm run dev:all             # API + web app together
+```
+
+It prints the addresses to open:
+
+```text
+  Web app : http://localhost:5173
+  Phone   : http://192.168.x.x:5173
+  API     : http://localhost:3333
+```
+
+Open the **Web app** or **Phone** address. Do **not** open the API address in a
+browser — it only returns JSON, it is not the sign-in page.
+
+<details>
+<summary>Prefer two terminals?</summary>
+
+```bash
+# terminal 1 — API
+npm run dev
+
+# terminal 2 — web app
+npm run dev:web     # same as: npm --prefix frontend run dev
+```
+
+</details>
+
+The frontend proxies `/api` to `http://localhost:3333`, so no CORS setup is
+needed in the browser. To open it on a phone on the same Wi-Fi, visit
+`http://<your-PC-IP>:5173`, and add that same origin to `CORS_ORIGINS` in `.env`
+(see [`frontend/README.md`](./frontend/README.md) for firewall steps).
 
 ### Demo accounts created by the seed
 
@@ -193,8 +263,11 @@ Indexes are declared on the schemas (`status`, `type`, `barangayId`,
 | GET    | `/auth/verify-email?token=...`        | Verify email from link         |
 | POST   | `/auth/verify-email`                  | Verify email with JSON token   |
 | POST   | `/auth/resend-verification`           | Resend verification email      |
+| GET    | `/auth/config`                        | Public feature flags           |
 | POST   | `/auth/forgot-password`               | Request password reset email   |
 | POST   | `/auth/reset-password`                | Set a new password with token  |
+| GET    | `/auth/google/redirect`               | Start Google OAuth sign-in     |
+| GET    | `/auth/google/callback`               | Google OAuth callback          |
 
 ### Authenticated
 
@@ -316,7 +389,10 @@ accepts the payload so local testing remains possible.
 
 | Command              | What it does                              |
 | -------------------- | ----------------------------------------- |
-| `npm run dev`        | Start dev server with HMR                 |
+| `npm run dev`        | Start **only the API** (port 3333)        |
+| `npm run dev:all`    | Start **API + web app** together          |
+| `npm run dev:web`    | Start only the web app (port 5173)        |
+| `npm run dev:stop`   | Free ports 3333 and 5173 (cleanup)        |
 | `npm run build`      | Compile production build into `build/`    |
 | `npm start`          | Start compiled server (from `build/`)     |
 | `npm run seed`       | Seed barangays + demo accounts            |
@@ -325,6 +401,55 @@ accepts the payload so local testing remains possible.
 | `npm run lint`       | ESLint                                    |
 | `npm run format`     | Prettier write                            |
 | `npm test`           | Japa unit + functional tests              |
+
+### The page will not open / port already in use
+
+Development servers only exist while their terminal is open. Closing VS Code
+shuts them down — that is normal, not a bug.
+
+| Symptom                                                     | Fix                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------ |
+| `localhost:5173` says "can't reach this page"               | You started only the API. Run `npm run dev:all`        |
+| `Port 5173 is already in use`                               | `npm run dev:stop`, then `npm run dev:all`             |
+| `Cannot call users.findOne() before initial connection ...` | Old API process still alive. `npm run dev:stop` first   |
+| Page works, then dies when you close VS Code                | Restart with `npm run dev:all`, or run it in a separate Windows Terminal window |
+
+**Stopping cleanly:** press `Ctrl+C` once in the `dev:all` terminal and wait for
+the `stopped` line before closing. If you already closed the window, run
+`npm run dev:stop` to release the ports.
+
+### Easiest on Windows: double-click it
+
+| File                 | What it does                                            |
+| -------------------- | ------------------------------------------------------- |
+| `start-carezone.cmd` | Opens a window and starts API + web app                 |
+| `stop-carezone.cmd`  | Stops anything left running on ports 3333 / 5173        |
+
+Keep the black window open while you use the site. Closing that window stops
+the website — that is expected. Because it is a normal window (not the VS Code
+terminal), you can close VS Code and the site keeps running.
+
+In VS Code you can also use **Terminal → Run Task…** →
+`Carezone: start (API + web)` / `Carezone: stop (free ports 3333/5173)`.
+These tasks live in `.vscode/tasks.json` (gitignored, local to your machine).
+
+### The database is online
+
+`MONGODB_CONNECTION` points at MongoDB Atlas, so the PC needs internet for
+sign-in and every other database page. If your connection drops you will see
+errors like `before initial connection is complete` or timeouts — the website
+itself is fine. To work fully offline, install MongoDB Community locally and
+set:
+
+```env
+MONGODB_CONNECTION=mongodb://localhost:27017/carezone
+```
+
+then re-run `npm run seed`.
+
+**Keeping it alive while VS Code is closed:** run `npm run dev:all` in a normal
+Windows Terminal / PowerShell window instead of the VS Code terminal. The
+servers belong to that window, so the editor can close freely.
 
 The test suite covers token hashing, pagination, rate limiting, PayMongo
 signatures, health/info routes, and auth input validation. Database-backed
@@ -347,22 +472,55 @@ proofs live in `storage/proofs` and are only reachable through the authenticated
 
 ### Deploy to Render (free tier)
 
-This repository includes a `render.yaml` blueprint.
+This repository includes a `render.yaml` blueprint that creates two services:
+
+- `carezone-api` – the AdonisJS API.
+- `carezone-web` – the built React app. It rewrites `/api/*`, `/uploads/*`, and
+  `/proofs/*` to the API, so the browser only ever talks to this host and the
+  session cookie stays first-party.
 
 1. Push the repository to GitHub (`.env` is ignored; never commit it).
 2. In Render: **New + → Blueprint**, connect the repository, and apply the
    blueprint.
 3. Fill the secret environment variables Render prompts for:
    - `MONGODB_CONNECTION` – the Atlas connection string.
-   - `APP_URL` – the frontend URL (`http://localhost:5173` for the demo).
-   - `API_URL` – the Render URL, e.g. `https://carezone-api.onrender.com`.
-   - Optional: `PAYMONGO_*` and `SMTP_*`.
+   - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` – the same values from your
+     local `.env`. Without these, the online "Continue with Google" button is
+     disabled.
+   - `PAYMONGO_WEBHOOK_SECRET` and `PAYMONGO_SECRET_KEY` / `PAYMONGO_PUBLIC_KEY`
+     if GCash is enabled.
+   - `SMTP_*` if you want real verification/reset emails.
 4. In **MongoDB Atlas → Network Access**, allow Render. For a demo, add
    `0.0.0.0/0`; for production, restrict it to Render's egress IPs.
-5. Deploy, then open `https://<service>.onrender.com/health`. It must return
+5. Deploy, then open `https://carezone-api.onrender.com/health`. It must return
    `{"status":"ok","database":"connected"}`.
-6. Update `API_URL` (and `APP_URL` if the frontend moves) in the Render
-   dashboard after the first deploy and redeploy.
+6. Open `https://carezone-web.onrender.com` — **that** is the website. Do not
+   open the API URL in a browser.
+
+#### Google sign-in online
+
+The blueprint already sets these on the API service:
+
+```env
+APP_URL=https://carezone-web.onrender.com
+GOOGLE_CALLBACK_URL=https://carezone-web.onrender.com/api/auth/google/callback
+CORS_ORIGINS=https://carezone-web.onrender.com
+SESSION_SAME_SITE=lax
+```
+
+In **Google Cloud Console → APIs & Services → Credentials → your OAuth client**:
+
+1. Authorized JavaScript origins: `https://carezone-web.onrender.com`
+2. Authorized redirect URIs:
+   `https://carezone-web.onrender.com/api/auth/google/callback`
+3. If the consent screen is still in **Testing**, add each Google account that
+   will sign in under **Test users** — otherwise Google blocks it with 403.
+
+Wait for both Render services to finish deploying, then try the button at
+`https://carezone-web.onrender.com`. Your local `.env` keeps using
+`http://localhost:5173`; the deployed service uses its own Render environment
+variables. If you attach a custom domain later, replace every
+`carezone-web.onrender.com` URL above with that domain and redeploy.
 
 ### Point the local frontend at the deployed API
 

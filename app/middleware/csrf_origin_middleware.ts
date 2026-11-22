@@ -1,6 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
-import env from '#start/env'
+import { allowedOrigins } from '../helpers/allowed_origins.js'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
@@ -10,12 +10,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
  */
 const EXEMPT_PATHS = new Set(['/donations/webhook/paymongo'])
 
-function allowedOrigins() {
-  return env
-    .get('CORS_ORIGINS', 'http://localhost:5173')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean)
+function isAllowedOrigin(origin: string) {
+  return allowedOrigins().includes(origin)
 }
 
 /**
@@ -44,7 +40,7 @@ export default class CsrfOriginMiddleware {
 
     const origin = ctx.request.header('origin')
     if (origin) {
-      if (!allowedOrigins().includes(origin)) {
+      if (!isAllowedOrigin(origin)) {
         return ctx.response.forbidden({
           message: 'Request origin is not allowed',
           code: 'CSRF_ORIGIN_REJECTED',
@@ -58,7 +54,7 @@ export default class CsrfOriginMiddleware {
     if (referer) {
       try {
         const refererOrigin = new URL(referer).origin
-        if (!allowedOrigins().includes(refererOrigin)) {
+        if (!isAllowedOrigin(refererOrigin)) {
           return ctx.response.forbidden({
             message: 'Request origin is not allowed',
             code: 'CSRF_ORIGIN_REJECTED',

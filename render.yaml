@@ -1,14 +1,23 @@
 # ---------------------------------------------------------------------------
-# Render Blueprint for the Carezone Adoption Center API
+# Carezone Adoption Center - deployment blueprint
 #
 # Deploy: push this repository to GitHub, then in Render choose
 # "New +" -> "Blueprint" and select the repository.
 #
-# Free tier notes:
-#  - The service sleeps after ~15 minutes of inactivity and cold-starts on
-#    the next request (the first request can take 30-60 seconds).
-#  - The filesystem is ephemeral. Files uploaded to public/uploads are lost
-#    on every deploy/restart. Use Cloudinary/S3 or a paid persistent disk if
+# Online Google sign-in flow:
+#   browser -> https://carezone-web.onrender.com/api/...
+#           -> (static site rewrite) -> carezone-api.onrender.com/...
+#
+# The browser only ever talks to the web host, so the session cookie stays
+# first-party and SameSite=Lax works. Google redirects back to the web host,
+# not to localhost, which is what makes sign-in work on phones and anywhere
+# else with internet access.
+#
+# Free tier warnings:
+#  - The API sleeps after ~15 minutes of inactivity; the first request can
+#    take 30-60 seconds.
+#  - The filesystem is ephemeral. Files uploaded to public/uploads or
+#    storage/proofs are lost on every deploy/restart. Use Cloudinary/S3 if
 #    uploads must survive.
 # ---------------------------------------------------------------------------
 services:
@@ -32,30 +41,41 @@ services:
       - key: TZ
         value: Asia/Manila
 
-      # Sessions / cookies. SameSite=None + Secure is required because the
-      # frontend (localhost:5173 or another host) is a different site.
+      # Cookies stay same-site because the browser only contacts carezone-web,
+      # which rewrites /api/* to this service. No third-party cookies needed.
       - key: SESSION_DRIVER
         value: cookie
       - key: SESSION_SAME_SITE
-        value: none
+        value: lax
       - key: TRUST_PROXY
         value: "true"
 
-      # Only these frontend origins may call the API with credentials.
-      # Add your deployed frontend URL here when you publish it.
+      # Must include the exact origin the browser uses. The CSRF middleware
+      # accepts unsafe requests only from these origins in production.
       - key: CORS_ORIGINS
-        value: http://localhost:5173
+        value: https://carezone-web.onrender.com
 
       # Generated once by Render and kept secret.
       - key: APP_KEY
         generateValue: true
 
+      # Google OAuth. Put the real client id/secret in the Render dashboard
+      # (they are secrets, so they are prompted instead of committed here).
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_CALLBACK_URL
+        value: https://carezone-web.onrender.com/api/auth/google/callback
+
+      # Where the API sends the browser after a successful Google login.
+      - key: APP_URL
+        value: https://carezone-web.onrender.com
+      - key: API_URL
+        value: https://carezone-api.onrender.com
+
       # Set these in the Render dashboard (marked as secret prompts).
       - key: MONGODB_CONNECTION
-        sync: false
-      - key: APP_URL
-        sync: false
-      - key: API_URL
         sync: false
 
       # Optional: PayMongo GCash payments.
@@ -63,11 +83,13 @@ services:
         sync: false
       - key: PAYMONGO_PUBLIC_KEY
         sync: false
+      - key: PAYMONGO_API_URL
+        sync: false
       - key: PAYMONGO_WEBHOOK_SECRET
         sync: false
 
       # Optional: SMTP. Without it, verification/reset links only appear in
-      # the Render logs.
+      # the Render logs. Keep verification off for demo logins.
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
@@ -84,3 +106,28 @@ services:
         sync: false
       - key: REQUIRE_EMAIL_VERIFICATION
         value: "false"
+
+  - type: web
+    name: carezone-web
+    runtime: static
+    branch: main
+    buildCommand: npm ci --prefix frontend && npm run build --prefix frontend
+    staticPublishPath: frontend/dist
+    routes:
+      # frontend/src/api.ts calls "/api/*". The Vite dev server does this in
+      # development; this rewrite does it in production. The wildcard is the
+      # path after /api/, so /api/auth/config -> /auth/config on the API.
+      - type: rewrite
+        source: /api/*
+        destination: https://carezone-api.onrender.com/*
+      - type: rewrite
+        source: /uploads/*
+        destination: https://carezone-api.onrender.com/uploads/*
+      - type: rewrite
+        source: /proofs/*
+        destination: https://carezone-api.onrender.com/proofs/*
+      # React uses real URLs (/login, /dashboard), so serve index.html for
+      # every path that is not an actual static file.
+      - type: rewrite
+        source: /*
+        destination: /index.html

@@ -126,6 +126,15 @@ router
     )
     router.get('/verify-email', [AuthController, 'verifyEmail'])
     router.post('/verify-email', [AuthController, 'verifyEmail'])
+
+    // Public feature flags so the signed-out screens can hide options that are
+    // not configured yet (for example, the Google button without credentials).
+    router.get('/config', [AuthController, 'config'])
+
+    // Google OAuth ("Continue with Google"). Both requests are top-level
+    // browser navigations, so they must stay GET and unauthenticated.
+    router.get('/google/redirect', [AuthController, 'googleRedirect'])
+    router.get('/google/callback', [AuthController, 'googleCallback'])
   })
   .prefix('/auth')
 

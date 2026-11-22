@@ -22,6 +22,9 @@ storage/*
 npm-debug.log
 yarn-error.log
 
+# Frontend production build
+frontend/dist
+
 # Editors specific
 .fleet
 .idea

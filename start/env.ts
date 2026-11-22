@@ -41,6 +41,17 @@ export default await Env.create(new URL('../', import.meta.url), {
 
   /*
   |----------------------------------------------------------
+  | Google OAuth (social sign-in)
+  |----------------------------------------------------------
+  | Leave blank to keep the "Continue with Google" button disabled.
+  | GOOGLE_CALLBACK_URL defaults to <APP_URL>/api/auth/google/callback.
+  */
+  GOOGLE_CLIENT_ID: Env.schema.string.optional(),
+  GOOGLE_CLIENT_SECRET: Env.schema.string.optional(),
+  GOOGLE_CALLBACK_URL: Env.schema.string.optional(),
+
+  /*
+  |----------------------------------------------------------
   | Variables for configuring session package
   |----------------------------------------------------------
   */

@@ -39,6 +39,7 @@ export function sanitizeUser(user: any) {
   }
   const plain = typeof user.toObject === 'function' ? user.toObject() : { ...user }
   delete plain.password
+  delete plain.googleId
   delete plain.emailVerificationToken
   delete plain.emailVerificationExpiresAt
   delete plain.passwordResetToken

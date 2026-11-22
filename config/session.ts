@@ -25,9 +25,9 @@ const sessionConfig = defineConfig({
    * cookie store
    */
   /**
-   * SameSite=None is required when the frontend is hosted on a different
-   * site (for example localhost:5173 -> api.onrender.com). Browsers only
-   * accept SameSite=None together with Secure cookies over HTTPS.
+   * SameSite=Lax is correct for the deployed single-origin setup. Only use
+   * "none" if the frontend and API are on genuinely different sites; browsers
+   * require Secure cookies with SameSite=None.
    */
   cookie: {
     path: '/',

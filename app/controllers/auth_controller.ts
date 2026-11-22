@@ -4,6 +4,7 @@ import hash from '@adonisjs/core/services/hash'
 import env from '#start/env'
 import User from '../models/user.js'
 import { sanitizeUser } from '../helpers/auth.js'
+import { publicUrl } from '../helpers/public_url.js'
 import {
   PASSWORD_RESET_TOKEN_TTL,
   VERIFICATION_TOKEN_TTL,
@@ -18,6 +19,19 @@ const GENERIC_EMAIL_MESSAGE =
   'If that email address is registered, a message with next steps has been sent.'
 
 export default class AuthController {
+  /**
+   * Public feature flags for the signed-out screens. Never expose secrets
+   * here — only booleans that say whether an option can be used.
+   */
+  async config(ctx: HttpContext) {
+    return ctx.response.ok({
+      googleEnabled: Boolean(env.get('GOOGLE_CLIENT_ID') && env.get('GOOGLE_CLIENT_SECRET')),
+      requireEmailVerification: Boolean(env.get('REQUIRE_EMAIL_VERIFICATION', false)),
+      // True when the API cannot email links and prints them to the log instead.
+      emailPreviewEnabled: Boolean(env.get('NODE_ENV') === 'development' && !env.get('SMTP_HOST')),
+    })
+  }
+
   async register(ctx: HttpContext) {
     const data = ctx.request.only([
       'fullName',
@@ -107,6 +121,103 @@ export default class AuthController {
 
     await ctx.auth.use('web').login(user as any)
     return ctx.response.ok({ user: sanitizeUser(user), message: 'Login successful' })
+  }
+
+  /**
+   * Starts the Google OAuth dance. Users land here from the "Continue with
+   * Google" button in the frontend, which hits the API through the Vite proxy.
+   */
+  async googleRedirect(ctx: HttpContext) {
+    const frontendUrl = this.#frontendUrl()
+
+    if (!env.get('GOOGLE_CLIENT_ID') || !env.get('GOOGLE_CLIENT_SECRET')) {
+      return ctx.response.redirect(`${frontendUrl}/login?error=google_not_configured`)
+    }
+
+    return ctx.ally.use('google').redirect()
+  }
+
+  /**
+   * Google redirects back here with an authorization code. The account is
+   * looked up by Google id first, then by email, and created on first login.
+   */
+  async googleCallback(ctx: HttpContext) {
+    const frontendUrl = this.#frontendUrl()
+    const google = ctx.ally.use('google')
+
+    if (google.accessDenied()) {
+      return ctx.response.redirect(`${frontendUrl}/login?error=google_denied`)
+    }
+    if (google.stateMisMatch()) {
+      return ctx.response.redirect(`${frontendUrl}/login?error=google_state`)
+    }
+    if (google.hasError()) {
+      logger.warn({ error: google.getError() }, 'Google OAuth returned an error')
+      return ctx.response.redirect(`${frontendUrl}/login?error=google_failed`)
+    }
+
+    let profile: Awaited<ReturnType<typeof google.user>>
+    try {
+      profile = await google.user()
+    } catch (error) {
+      logger.error({ err: error }, 'Failed to read the Google profile')
+      return ctx.response.redirect(`${frontendUrl}/login?error=google_failed`)
+    }
+
+    const email = String(profile.email ?? '')
+      .trim()
+      .toLowerCase()
+    if (!email) {
+      return ctx.response.redirect(`${frontendUrl}/login?error=google_email_missing`)
+    }
+
+    let user = await User.findOne({ googleId: String(profile.id) })
+
+    if (!user) {
+      // Link a pre-existing password account with the same (Google-verified)
+      // email address instead of creating a duplicate.
+      user = await User.findOne({ email })
+    }
+
+    if (user && !user.isActive) {
+      return ctx.response.redirect(`${frontendUrl}/login?error=account_disabled`)
+    }
+
+    if (user) {
+      if (!user.googleId) {
+        user.googleId = String(profile.id)
+        if (profile.avatarUrl && !user.avatar) {
+          user.avatar = profile.avatarUrl
+        }
+        if (profile.emailVerificationState === 'verified') {
+          user.isVerified = true
+        }
+        await user.save()
+      }
+    } else {
+      user = await User.create({
+        fullName: profile.name || email.split('@')[0],
+        email,
+        // Random password: the account can only be entered through Google.
+        password: await hash.make(generateToken()),
+        role: 'adopter',
+        googleId: String(profile.id),
+        avatar: profile.avatarUrl ?? undefined,
+        isActive: true,
+        isVerified: profile.emailVerificationState === 'verified',
+      })
+    }
+
+    if (env.get('REQUIRE_EMAIL_VERIFICATION', false) && !user.isVerified) {
+      return ctx.response.redirect(`${frontendUrl}/login?error=email_unverified`)
+    }
+
+    await ctx.auth.use('web').login(user as any)
+    return ctx.response.redirect(`${frontendUrl}/`)
+  }
+
+  #frontendUrl() {
+    return publicUrl()
   }
 
   async logout(ctx: HttpContext) {

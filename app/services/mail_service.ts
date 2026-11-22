@@ -1,6 +1,7 @@
 import nodemailer, { type Transporter } from 'nodemailer'
 import logger from '@adonisjs/core/services/logger'
 import env from '#start/env'
+import { apiPublicUrl, publicUrl } from '../helpers/public_url.js'
 
 export interface MailMessage {
   to: string
@@ -133,14 +134,11 @@ export class MailService {
   }
 
   #frontendUrl(path: string) {
-    return `${env.get('APP_URL', 'http://localhost:5173').replace(/\/$/, '')}${path}`
+    return `${publicUrl()}${path}`
   }
 
   #apiUrl(path: string) {
-    const base = env
-      .get('API_URL', `http://${env.get('HOST', 'localhost')}:${env.get('PORT', 3333)}`)
-      .replace(/\/$/, '')
-    return `${base}${path}`
+    return `${apiPublicUrl()}${path}`
   }
 }
 

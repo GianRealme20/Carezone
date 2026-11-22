@@ -1,9 +1,9 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
-import env from '#start/env'
 import Donation from '../models/donation.js'
 import { currentUserId, isStaff } from '../helpers/auth.js'
 import { paginatedResult } from '../helpers/pagination.js'
+import { publicUrl } from '../helpers/public_url.js'
 import paymongoService from '../services/paymongo_service.js'
 import notificationService from '../services/notification_service.js'
 
@@ -168,7 +168,7 @@ export default class DonationsController {
     }
 
     const finalAmount = donation.amount ?? requestedAmount
-    const appUrl = env.get('APP_URL', 'http://localhost:5173').replace(/\/$/, '')
+    const appUrl = publicUrl()
     const result = await paymongoService.createGcashCheckout({
       amount: finalAmount,
       description: description || 'Carezone donation',

@@ -18,6 +18,9 @@ const userSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     isVerified: { type: Boolean, default: false },
 
+    // Google account id ("sub" claim) linked after "Continue with Google".
+    googleId: { type: String, unique: true, sparse: true },
+
     // Only the SHA-256 hash of these tokens is stored. select: false keeps
     // them out of normal queries and API responses.
     emailVerificationToken: { type: String, select: false },
