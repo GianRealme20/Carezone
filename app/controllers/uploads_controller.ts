@@ -1,15 +1,9 @@
-import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync } from 'node:fs'
 import type { HttpContext } from '@adonisjs/core/http'
-import app from '@adonisjs/core/services/app'
-import type { MultipartFile } from '@adonisjs/bodyparser'
 import User from '../models/user.js'
 import { currentUserId, isStaff, sanitizeUser } from '../helpers/auth.js'
+import { isDurableStorage, readPrivateObject, storeUpload } from '../services/storage_service.js'
 
 const UPLOAD_FOLDERS = ['animals', 'reports', 'proofs', 'avatars'] as const
-
-/** Folders whose contents must never be reachable through the public static server. */
-const PRIVATE_FOLDERS = ['proofs'] as const
 
 const FILE_OPTIONS: { size: string; extnames: string[] } = {
   size: '5mb',
@@ -39,7 +33,7 @@ export default class UploadsController {
       return ctx.response.badRequest({ message: 'Invalid file', errors: file.errors })
     }
 
-    const uploaded = await this.#move(file, folder)
+    const uploaded = await storeUpload(file, folder)
     return ctx.response.created(uploaded)
   }
 
@@ -73,7 +67,7 @@ export default class UploadsController {
       })
     }
 
-    const uploads = await Promise.all(files.map((file) => this.#move(file, folder)))
+    const uploads = await Promise.all(files.map((file) => storeUpload(file, folder)))
     return ctx.response.created({
       urls: uploads.map((upload) => upload.url),
       files: uploads,
@@ -97,7 +91,7 @@ export default class UploadsController {
       return ctx.response.unauthorized({ message: 'Not authenticated' })
     }
 
-    const uploaded = await this.#move(file, 'avatars')
+    const uploaded = await storeUpload(file, 'avatars')
     const user = await User.findByIdAndUpdate(userId, { avatar: uploaded.url }, { new: true })
 
     return ctx.response.created({ ...uploaded, user: sanitizeUser(user) })
@@ -105,8 +99,8 @@ export default class UploadsController {
 
   /**
    * Serves a private proof-of-payment file. Proofs are stored outside the
-   * `public` directory, so this authenticated staff-only route is the only
-   * way to read them.
+   * `public` directory (or in private object storage), so this authenticated
+   * staff-only route is the only way to read them.
    */
   async showProof(ctx: HttpContext) {
     if (!isStaff(ctx)) {
@@ -118,32 +112,21 @@ export default class UploadsController {
       return ctx.response.badRequest({ message: 'Invalid file name' })
     }
 
-    const filePath = app.makePath('storage', 'proofs', filename)
-    if (!existsSync(filePath)) {
+    const object = await readPrivateObject(filename)
+    if (!object) {
       return ctx.response.notFound({ message: 'File not found' })
     }
 
-    return ctx.response.download(filePath)
+    if (object.contentType) ctx.response.header('Content-Type', object.contentType)
+    ctx.response.header('Cache-Control', 'private, no-store')
+    return ctx.response.send(object.contents)
   }
 
-  async #move(file: MultipartFile, folder: string) {
-    const filename = `${Date.now()}-${randomUUID()}.${file.extname ?? 'bin'}`
-    const isPrivate = PRIVATE_FOLDERS.includes(folder as (typeof PRIVATE_FOLDERS)[number])
-    const directory = isPrivate
-      ? app.makePath('storage', folder)
-      : app.makePath('public', 'uploads', folder)
-
-    mkdirSync(directory, { recursive: true })
-    await file.move(directory, { name: filename })
-
-    return {
-      url: isPrivate ? `/proofs/${filename}` : `/uploads/${folder}/${filename}`,
-      file: {
-        name: filename,
-        originalName: file.clientName,
-        size: file.size,
-        type: file.type,
-      },
-    }
+  /** Exposes the active storage mode to admins without revealing credentials. */
+  async storageStatus(ctx: HttpContext) {
+    return ctx.response.ok({
+      durable: isDurableStorage(),
+      driver: isDurableStorage() ? 's3' : 'local',
+    })
   }
 }

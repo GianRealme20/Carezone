@@ -22,9 +22,18 @@ const adoptionSchema = new mongoose.Schema(
     homeVisitDate: { type: Date },
     homeVisitNotes: { type: String },
     homeVisitBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    homeVisitAcknowledgedAt: { type: Date },
     approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     rejectionReason: { type: String },
     notes: { type: String },
+    adoptionFee: { type: Number },
+    feePaidAt: { type: Date },
+    contractSignedAt: { type: Date },
+    contractNotes: { type: String },
+    pickupDate: { type: Date },
+    pickupLocation: { type: String },
+    followUpDate: { type: Date },
+    followUpNotes: { type: String },
   },
   {
     timestamps: true,
@@ -34,6 +43,8 @@ const adoptionSchema = new mongoose.Schema(
 adoptionSchema.index({ status: 1, createdAt: -1 })
 adoptionSchema.index({ adopterId: 1, status: 1 })
 adoptionSchema.index({ animalId: 1, status: 1 })
+adoptionSchema.index({ homeVisitDate: 1 }, { sparse: true })
+adoptionSchema.index({ followUpDate: 1 }, { sparse: true })
 
 export const Adoption = mongoose.model('Adoption', adoptionSchema)
 export default Adoption

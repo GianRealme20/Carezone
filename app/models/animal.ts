@@ -27,8 +27,12 @@ const animalSchema = new mongoose.Schema(
     reportedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     rescuedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     images: [{ type: String }],
+    rescueNotes: { type: String },
+    rescueProofImages: [{ type: String }],
     isSpayedNeutered: { type: Boolean, default: false },
     isVaccinated: { type: Boolean, default: false },
+    lastVaccinatedAt: { type: Date },
+    vaccinationDueDate: { type: Date },
   },
   {
     timestamps: true,
@@ -38,6 +42,7 @@ const animalSchema = new mongoose.Schema(
 animalSchema.index({ status: 1, createdAt: -1 })
 animalSchema.index({ type: 1, status: 1 })
 animalSchema.index({ barangayId: 1 })
+animalSchema.index({ vaccinationDueDate: 1 }, { sparse: true })
 
 export const Animal = mongoose.model('Animal', animalSchema)
 export default Animal

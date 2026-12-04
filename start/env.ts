@@ -28,6 +28,22 @@ export default await Env.create(new URL('../', import.meta.url), {
 
   /*
   |----------------------------------------------------------
+  | Durable uploads (optional)
+  |----------------------------------------------------------
+  | When the S3_* values are present, uploads are written to an
+  | S3-compatible bucket instead of the ephemeral local filesystem. Proofs
+  | stay private behind the authenticated API route.
+  */
+  S3_BUCKET: Env.schema.string.optional(),
+  S3_REGION: Env.schema.string.optional(),
+  S3_ENDPOINT: Env.schema.string.optional(),
+  S3_ACCESS_KEY_ID: Env.schema.string.optional(),
+  S3_SECRET_ACCESS_KEY: Env.schema.string.optional(),
+  S3_PUBLIC_BASE_URL: Env.schema.string.optional(),
+  S3_FORCE_PATH_STYLE: Env.schema.boolean.optional(),
+
+  /*
+  |----------------------------------------------------------
   | Deployment / browser security settings
   |----------------------------------------------------------
   | CORS_ORIGINS: comma-separated frontend origins allowed to call the API.

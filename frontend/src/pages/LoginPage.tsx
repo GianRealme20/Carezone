@@ -65,8 +65,7 @@ export default function LoginPage({ onSignedIn }: LoginPageProps) {
     }
   }, [])
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function signIn(loginEmail: string, loginPassword: string) {
     setBusy(true)
     setError(null)
     setErrorCode(null)
@@ -74,7 +73,7 @@ export default function LoginPage({ onSignedIn }: LoginPageProps) {
     setDevLink(null)
 
     try {
-      const response = await api.login(email.trim(), password)
+      const response = await api.login(loginEmail.trim(), loginPassword)
       onSignedIn(response.user)
     } catch (err) {
       setError(
@@ -88,6 +87,11 @@ export default function LoginPage({ onSignedIn }: LoginPageProps) {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    await signIn(email, password)
   }
 
   /** Sends a fresh verification link when the account exists but is unverified. */
@@ -107,12 +111,10 @@ export default function LoginPage({ onSignedIn }: LoginPageProps) {
     }
   }
 
-  function useDemo(account: DemoAccount) {
+  async function useDemo(account: DemoAccount) {
     setEmail(account.email)
     setPassword(account.password)
-    setError(null)
-    setErrorCode(null)
-    setNotice(null)
+    await signIn(account.email, account.password)
   }
 
   return (
@@ -121,6 +123,9 @@ export default function LoginPage({ onSignedIn }: LoginPageProps) {
       subtitle="Use your Carezone account, or continue with Google."
       footer={
         <div className="auth-links">
+          <a className="small" href="/browse">
+            🐾 Browse pets without signing in
+          </a>
           <span className="muted small">
             New here? <a href="/register">Create an account</a>
           </span>
@@ -216,16 +221,19 @@ export default function LoginPage({ onSignedIn }: LoginPageProps) {
       </form>
 
       <div className="demo-accounts">
-        <span className="muted small">Demo accounts (created by npm run seed):</span>
+        <span className="muted small">
+          Explore a role instantly (demo accounts created by <code>npm run seed</code>):
+        </span>
         <div className="chip-row">
           {DEMO_ACCOUNTS.map((account) => (
             <button
               type="button"
               key={account.email}
               className="chip"
-              onClick={() => useDemo(account)}
+              disabled={busy}
+              onClick={() => void useDemo(account)}
             >
-              {account.label}
+              {busy ? 'Signing in…' : `Enter as ${account.label}`}
             </button>
           ))}
         </div>

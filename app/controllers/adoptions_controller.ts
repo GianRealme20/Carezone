@@ -5,6 +5,7 @@ import Adoption from '../models/adoption.js'
 import Animal from '../models/animal.js'
 import User from '../models/user.js'
 import { currentUserRole, currentUserId, isStaff } from '../helpers/auth.js'
+import { recordAudit } from '../helpers/audit.js'
 import { paginatedResult } from '../helpers/pagination.js'
 import notificationService from '../services/notification_service.js'
 
@@ -182,6 +183,14 @@ export default class AdoptionsController {
       `/adoptions/${adoption._id}`
     )
 
+    await recordAudit(ctx, {
+      entity: 'adoption',
+      action: 'create',
+      entityId: adoption._id,
+      summary: `Adoption inquiry started for ${animal.name ?? animal.type}`,
+      metadata: { animalId, adopterId },
+    })
+
     return ctx.response.created({ adoption })
   }
 
@@ -218,9 +227,29 @@ export default class AdoptionsController {
       'agreeToHomeVisit',
     ])
 
+    if (!applicationForm.fullName || !applicationForm.address || !applicationForm.phoneNumber) {
+      return ctx.response.badRequest({
+        message: 'fullName, address and phoneNumber are required in the application',
+      })
+    }
+    if (!applicationForm.reasonForAdoption) {
+      return ctx.response.badRequest({ message: 'reasonForAdoption is required' })
+    }
+    if (applicationForm.agreeToHomeVisit !== true) {
+      return ctx.response.badRequest({ message: 'The adopter must agree to the home visit' })
+    }
+
     adoption.applicationForm = applicationForm
     adoption.status = 'application_submitted'
     await adoption.save()
+
+    await recordAudit(ctx, {
+      entity: 'adoption',
+      action: 'update',
+      entityId: adoption._id,
+      summary: 'Adoption application submitted',
+      changes: { status: { from: 'inquiry', to: 'application_submitted' } },
+    })
     return ctx.response.ok({ adoption })
   }
 
@@ -252,6 +281,14 @@ export default class AdoptionsController {
         `/adoptions/${adoption._id}`
       )
     }
+
+    await recordAudit(ctx, {
+      entity: 'adoption',
+      action: 'approve',
+      entityId: adoption._id,
+      summary: 'Adoption application approved',
+      changes: { status: { from: 'application_submitted', to: 'approved' } },
+    })
 
     return ctx.response.ok({ adoption })
   }
@@ -291,6 +328,15 @@ export default class AdoptionsController {
       )
     }
 
+    await recordAudit(ctx, {
+      entity: 'adoption',
+      action: 'schedule',
+      entityId: adoption._id,
+      summary: `Home visit scheduled for ${new Date(homeVisitDate).toISOString()}`,
+      changes: { status: { from: 'approved', to: 'home_visit_scheduled' } },
+      metadata: { homeVisitDate, homeVisitBy: homeVisitBy ?? null },
+    })
+
     return ctx.response.ok({ adoption })
   }
 
@@ -315,6 +361,127 @@ export default class AdoptionsController {
     adoption.homeVisitBy = currentUserId(ctx) as any
     adoption.status = 'home_visit_completed'
     await adoption.save()
+
+    if (adoption.adopterId) {
+      await notificationService.notify(
+        adoption.adopterId.toString(),
+        'Home visit completed',
+        'Your home visit is complete. Please review and acknowledge the visit so the adoption can be finalized.',
+        'adoption',
+        `/adoptions/${adoption._id}`
+      )
+    }
+
+    await recordAudit(ctx, {
+      entity: 'adoption',
+      action: 'complete',
+      entityId: adoption._id,
+      summary: 'Home visit completed',
+      changes: { status: { from: 'home_visit_scheduled', to: 'home_visit_completed' } },
+      metadata: { notes: homeVisitNotes ? 'provided' : 'not provided' },
+    })
+    return ctx.response.ok({ adoption })
+  }
+
+  /**
+   * The adopter confirms the visit notes before finalization. This keeps the
+   * adopter in the loop and gives staff a recorded acknowledgement.
+   */
+  async acknowledgeHomeVisit(ctx: HttpContext) {
+    const adoption = await Adoption.findById(ctx.params.id)
+    if (!adoption) {
+      return ctx.response.notFound({ message: 'Adoption not found' })
+    }
+    if (adoption.adopterId?.toString() !== currentUserId(ctx)) {
+      return ctx.response.forbidden({ message: 'Only the adopter can acknowledge this visit' })
+    }
+    if (adoption.status !== 'home_visit_completed') {
+      return ctx.response.badRequest({
+        message: 'The home visit must be completed before it can be acknowledged',
+      })
+    }
+
+    adoption.homeVisitAcknowledgedAt = new Date()
+    await adoption.save()
+
+    await recordAudit(ctx, {
+      entity: 'adoption',
+      action: 'acknowledge',
+      entityId: adoption._id,
+      summary: 'Adopter acknowledged the completed home visit',
+    })
+
+    return ctx.response.ok({ adoption })
+  }
+
+  /**
+   * Staff-maintained adoption records: fee, signed contract, pickup details
+   * and post-adoption follow-up. These do not change the workflow state.
+   */
+  async updateRecords(ctx: HttpContext) {
+    if (!isStaff(ctx)) {
+      return ctx.response.forbidden({ message: 'Only staff and admins can update adoption records' })
+    }
+
+    const adoption = await Adoption.findById(ctx.params.id)
+    if (!adoption) {
+      return ctx.response.notFound({ message: 'Adoption not found' })
+    }
+
+    const data = ctx.request.only([
+      'adoptionFee',
+      'feePaid',
+      'contractSigned',
+      'contractNotes',
+      'pickupDate',
+      'pickupLocation',
+      'followUpDate',
+      'followUpNotes',
+    ])
+
+    if (data.adoptionFee !== undefined) {
+      const fee = Number(data.adoptionFee)
+      if (!Number.isFinite(fee) || fee < 0) {
+        return ctx.response.badRequest({ message: 'adoptionFee must be zero or greater' })
+      }
+      adoption.adoptionFee = fee
+    }
+    if (data.feePaid === true) adoption.feePaidAt = adoption.feePaidAt ?? new Date()
+    if (data.feePaid === false) adoption.feePaidAt = undefined
+    if (data.contractSigned === true) adoption.contractSignedAt = adoption.contractSignedAt ?? new Date()
+    if (data.contractSigned === false) adoption.contractSignedAt = undefined
+    if (data.contractNotes !== undefined) adoption.contractNotes = String(data.contractNotes)
+    if (data.pickupDate) {
+      if (Number.isNaN(new Date(data.pickupDate).getTime())) {
+        return ctx.response.badRequest({ message: 'pickupDate must be a valid date' })
+      }
+      adoption.pickupDate = new Date(data.pickupDate)
+    }
+    if (data.pickupLocation !== undefined) adoption.pickupLocation = String(data.pickupLocation)
+    if (data.followUpDate) {
+      if (Number.isNaN(new Date(data.followUpDate).getTime())) {
+        return ctx.response.badRequest({ message: 'followUpDate must be a valid date' })
+      }
+      adoption.followUpDate = new Date(data.followUpDate)
+    }
+    if (data.followUpNotes !== undefined) adoption.followUpNotes = String(data.followUpNotes)
+
+    await adoption.save()
+
+    await recordAudit(ctx, {
+      entity: 'adoption',
+      action: 'update',
+      entityId: adoption._id,
+      summary: 'Adoption paperwork and follow-up updated',
+      metadata: {
+        fee: adoption.adoptionFee ?? null,
+        feePaid: Boolean(adoption.feePaidAt),
+        contractSigned: Boolean(adoption.contractSignedAt),
+        pickupDate: adoption.pickupDate?.toISOString() ?? null,
+        followUpDate: adoption.followUpDate?.toISOString() ?? null,
+      },
+    })
+
     return ctx.response.ok({ adoption })
   }
 
@@ -340,6 +507,12 @@ export default class AdoptionsController {
           throw new AdoptionRuleError(
             400,
             `Cannot finalize an adoption from the "${record.status}" state`
+          )
+        }
+        if (!record.homeVisitAcknowledgedAt) {
+          throw new AdoptionRuleError(
+            400,
+            'The adopter must acknowledge the completed home visit before the adoption is finalized'
           )
         }
 
@@ -386,6 +559,15 @@ export default class AdoptionsController {
       )
     }
 
+    await recordAudit(ctx, {
+      entity: 'adoption',
+      action: 'finalize',
+      entityId: adoption._id,
+      summary: 'Adoption finalized',
+      changes: { status: { from: 'home_visit_completed', to: 'adopted' } },
+      metadata: { animalId: adoption.animalId, adopterId: adoption.adopterId },
+    })
+
     return ctx.response.ok({ adoption })
   }
 
@@ -421,6 +603,14 @@ export default class AdoptionsController {
       )
     }
 
+    await recordAudit(ctx, {
+      entity: 'adoption',
+      action: 'reject',
+      entityId: adoption._id,
+      summary: `Adoption application rejected${rejectionReason ? `: ${rejectionReason}` : ''}`,
+      metadata: { rejectionReason: rejectionReason ?? null },
+    })
+
     return ctx.response.ok({ adoption })
   }
 
@@ -446,6 +636,14 @@ export default class AdoptionsController {
 
     adoption.status = 'cancelled'
     await adoption.save()
+
+    await recordAudit(ctx, {
+      entity: 'adoption',
+      action: 'update',
+      entityId: adoption._id,
+      summary: 'Adoption application cancelled',
+      changes: { status: { from: 'active', to: 'cancelled' } },
+    })
     return ctx.response.ok({ adoption })
   }
 }

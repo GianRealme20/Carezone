@@ -29,7 +29,16 @@ npm install          # first time only
 npm run dev          # app on http://localhost:5173
 ```
 
-Open http://localhost:5173 and sign in with a seed account:
+Open http://localhost:5173 and click a role button on the sign-in screen to log
+in instantly, or sign in manually with a seed account. If you just want to see
+adoptable animals, open **http://localhost:5173/browse** — no sign-in needed.
+Email-link URLs (`/verify-email`, `/reset-password`) also work without a session.
+
+Workflows are role-specific: rescuers/officials verify reports and record rescue
+proof or notes, adopters apply and acknowledge home visits, staff manage
+adoption paperwork, vaccination/follow-up dates, and receipts, and admins can
+review the audit log. Messages, a visit/vaccination calendar, and printable
+donation receipts are available to the roles that need them.
 
 | Role     | Email                   | Password      |
 | -------- | ----------------------- | ------------- |
@@ -166,26 +175,50 @@ use a transactional provider (Resend, SendGrid, Brevo) with proper SPF/DKIM.
 ```
 src/
   main.tsx              app entry point
-  App.tsx               session restore + screen/route switching
-  api.ts                fetch wrapper (credentials: 'include') + API methods
+  App.tsx               session restore + hash routing + role-based screens
+  api.ts                fetch wrapper + typed methods for every API resource
   types.ts              TypeScript shapes matching the API responses
+  roles.ts              role capabilities and navigation definitions
+  hooks.ts              resource loader + shared live notification store (SSE)
   components/AuthLayout.tsx  shared split-screen shell for signed-out pages
-  components/Layout.tsx header, nav, user box
-  pages/LoginPage.tsx   email sign-in, Google button, demo shortcuts
+  components/Layout.tsx      header and role-specific sidebar navigation
+  components/ui.tsx          shared modal, pill, field and formatting helpers
+  pages/LoginPage.tsx        email sign-in, Google button, one-click demo roles
   pages/RegisterPage.tsx     adopter sign-up
   pages/VerifyEmailPage.tsx  /verify-email?token=...
   pages/ForgotPasswordPage.tsx /forgot-password
   pages/ResetPasswordPage.tsx  /reset-password?token=...
-  pages/DashboardPage.tsx  stats cards + recent reports
-  pages/AnimalsPage.tsx animal list with search/filters
-  styles.css            all styling
+  pages/PublicBrowsePage.tsx signed-out adoptable animal browsing
+  pages/DashboardPage.tsx    role-specific stats, tasks and quick actions
+  pages/AnimalsPage.tsx      animal catalog, adoption actions, staff CRUD, vaccination
+  pages/ReportsPage.tsx      stray reporting + verification/assign/rescue workflow
+  pages/AdoptionsPage.tsx    application form + staff approval state machine
+  pages/DonationsPage.tsx    donations, GCash checkout, staff verification, receipts
+  pages/FostersPage.tsx      foster assignment and completion
+  pages/MedicalPage.tsx      medical record management
+  pages/MessagesPage.tsx     report/adoption coordination inbox
+  pages/CalendarPage.tsx     home visits, follow-ups, vaccination due dates
+  pages/NotificationsPage.tsx  notification inbox with live updates
+  pages/AuditPage.tsx        admin action audit log
+  pages/UsersPage.tsx        admin user and role management
+  pages/LocationsPage.tsx    admin municipality/barangay management
+  pages/RescuersPage.tsx     rescue team directory
+  pages/DistrictsPage.tsx    reports per district
+  pages/ProfilePage.tsx      profile, avatar and password
+  styles.css                 all styling
 ```
+
+Screens use hash routes (`#/reports`, `#/adoptions/<id>`), so refreshing a page
+keeps you in the same workspace while the email-link URLs stay on normal paths.
 
 ## Notes
 
-- `/animals` is public, everything else used here (`/auth/me`, `/stats/dashboard`,
-  `/auth/logout`) needs a valid session.
+- `/animals` and the location lists are public; everything else needs a valid
+  session. The API applies the same role and ownership rules regardless of what
+  the UI shows.
 - A 401 from the API automatically returns you to the login screen.
+- Navigation is derived from the server-provided `user.role`; hiding a button in
+  the UI is not the only authorization layer.
 - The dev server serves `index.html` for unknown paths, so the email links
   (`/verify-email`, `/reset-password`) work locally. When hosting the production
   build, configure an SPA fallback to `index.html` for those routes.

@@ -1,7 +1,9 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
 import Donation from '../models/donation.js'
+import DonationReceipt from '../models/donation_receipt.js'
 import { currentUserId, isStaff } from '../helpers/auth.js'
+import { recordAudit } from '../helpers/audit.js'
 import { paginatedResult } from '../helpers/pagination.js'
 import { publicUrl } from '../helpers/public_url.js'
 import paymongoService from '../services/paymongo_service.js'
@@ -90,6 +92,19 @@ export default class DonationsController {
       paymentStatus: 'pending',
     })
 
+    await recordAudit(ctx, {
+      entity: 'donation',
+      action: 'create',
+      entityId: donation._id,
+      summary: `${donation.type === 'monetary' ? 'Monetary' : 'In-kind'} donation recorded`,
+      metadata: {
+        type: donation.type,
+        amount: donation.amount ?? null,
+        paymentMethod: donation.paymentMethod ?? null,
+        hasProof: Boolean(donation.proofOfPayment),
+      },
+    })
+
     return ctx.response.created({ donation })
   }
 
@@ -116,13 +131,111 @@ export default class DonationsController {
       await notificationService.notify(
         donation.donorId.toString(),
         'Donation verified',
-        'Thank you! Your donation has been verified.',
+        'Thank you! Your donation has been verified. Staff can now issue your receipt.',
         'donation',
         `/donations/${donation._id}`
       )
     }
 
+    await recordAudit(ctx, {
+      entity: 'donation',
+      action: 'verify',
+      entityId: donation._id,
+      summary: 'Donation verified',
+      changes: { paymentStatus: { from: 'pending_or_paid', to: 'verified' } },
+    })
+
     return ctx.response.ok({ donation })
+  }
+
+  async showReceipt(ctx: HttpContext) {
+    const donation = await Donation.findById(ctx.params.id)
+    if (!donation) {
+      return ctx.response.notFound({ message: 'Donation not found' })
+    }
+    if (!isStaff(ctx) && donation.donorId?.toString() !== currentUserId(ctx)) {
+      return ctx.response.forbidden({ message: 'You cannot view this receipt' })
+    }
+
+    const receipt = await DonationReceipt.findOne({ donationId: donation._id }).populate(
+      'issuedBy',
+      'fullName'
+    )
+    if (!receipt) {
+      return ctx.response.notFound({ message: 'No receipt has been issued for this donation yet' })
+    }
+    return ctx.response.ok({ receipt })
+  }
+
+  /**
+   * Issues a numbered receipt for a paid/verified donation. Idempotent: a
+   * second request returns the existing receipt rather than duplicating it.
+   */
+  async issueReceipt(ctx: HttpContext) {
+    if (!isStaff(ctx)) {
+      return ctx.response.forbidden({ message: 'Only staff and admins can issue receipts' })
+    }
+
+    const donation = await Donation.findById(ctx.params.id).populate('donorId', 'fullName email')
+    if (!donation) {
+      return ctx.response.notFound({ message: 'Donation not found' })
+    }
+    if (!FINAL_PAYMENT_STATES.includes(donation.paymentStatus)) {
+      return ctx.response.badRequest({
+        message: 'Verify the donation before issuing a receipt',
+      })
+    }
+
+    const existing = await DonationReceipt.findOne({ donationId: donation._id })
+    if (existing) {
+      return ctx.response.ok({ receipt: existing, alreadyIssued: true })
+    }
+
+    const donor: any = donation.donorId
+    let receiptNumber = ''
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const suffix = Math.random().toString(36).slice(2, 8).toUpperCase()
+      receiptNumber = `CZ-${new Date().getFullYear()}-${suffix}`
+      if (!(await DonationReceipt.exists({ receiptNumber }))) break
+    }
+
+    const receipt = await DonationReceipt.create({
+      donationId: donation._id,
+      receiptNumber,
+      donorName: donation.donorName ?? donor?.fullName,
+      donorEmail: donation.donorEmail ?? donor?.email,
+      amount: donation.amount,
+      type: donation.type,
+      items: donation.items,
+      description: donation.description,
+      paymentMethod: donation.paymentMethod,
+      referenceNumber: donation.referenceNumber,
+      issuedBy: currentUserId(ctx),
+      issuedAt: new Date(),
+    })
+
+    if (donation.donorId) {
+      const donorId = typeof donation.donorId === 'object' && '_id' in donation.donorId
+        ? (donation.donorId as any)._id
+        : donation.donorId
+      await notificationService.notify(
+        donorId.toString(),
+        'Donation receipt ready',
+        `Receipt ${receipt.receiptNumber} has been issued for your donation.`,
+        'donation',
+        `/donations/${donation._id}`
+      )
+    }
+
+    await recordAudit(ctx, {
+      entity: 'donation',
+      action: 'issue_receipt',
+      entityId: donation._id,
+      summary: `Receipt ${receipt.receiptNumber} issued`,
+      metadata: { receiptId: receipt._id, receiptNumber: receipt.receiptNumber },
+    })
+
+    return ctx.response.created({ receipt })
   }
 
   /**
@@ -181,6 +294,14 @@ export default class DonationsController {
       donation.paymongoPaymentId = result.checkoutSessionId
       await donation.save()
     }
+
+    await recordAudit(ctx, {
+      entity: 'donation',
+      action: 'update',
+      entityId: donation._id,
+      summary: 'GCash checkout session created',
+      metadata: { checkoutSessionId: result.checkoutSessionId ?? null },
+    })
 
     return ctx.response.ok({ donation, ...result })
   }
@@ -263,6 +384,13 @@ export default class DonationsController {
             `/donations/${donation._id}`
           )
         }
+        await recordAudit(ctx, {
+          entity: 'donation',
+          action: 'record_payment',
+          entityId: donation._id,
+          summary: 'PayMongo confirmed a paid GCash donation',
+          metadata: { sessionId, source: 'paymongo_webhook' },
+        })
       }
     }
 

@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import User from '../models/user.js'
 import hash from '@adonisjs/core/services/hash'
 import { currentUserId, isRescueTeam, sanitizeUser } from '../helpers/auth.js'
+import { recordAudit } from '../helpers/audit.js'
 import { paginatedResult } from '../helpers/pagination.js'
 
 export default class UsersController {
@@ -77,6 +78,13 @@ export default class UsersController {
       // verification flow.
       isVerified: true,
     })
+    await recordAudit(ctx, {
+      entity: 'user',
+      action: 'create',
+      entityId: user._id,
+      summary: `User account created: ${user.fullName} (${user.role})`,
+      metadata: { role: user.role, email: user.email },
+    })
     return ctx.response.created({ user: sanitizeUser(user) })
   }
 
@@ -104,6 +112,13 @@ export default class UsersController {
     if (!user) {
       return ctx.response.notFound({ message: 'User not found' })
     }
+    await recordAudit(ctx, {
+      entity: 'user',
+      action: 'update',
+      entityId: user._id,
+      summary: `User account updated: ${user.fullName}`,
+      metadata: { role: user.role, isActive: user.isActive, fields: Object.keys(data) },
+    })
     return ctx.response.ok({ user })
   }
 
@@ -118,6 +133,13 @@ export default class UsersController {
     if (!user) {
       return ctx.response.notFound({ message: 'User not found' })
     }
+    await recordAudit(ctx, {
+      entity: 'user',
+      action: 'delete',
+      entityId: ctx.params.id,
+      summary: `User account deleted: ${user.fullName} (${user.role})`,
+      metadata: { role: user.role, email: user.email },
+    })
     return ctx.response.ok({ message: 'User deleted' })
   }
 

@@ -10,7 +10,7 @@
  * work": the API alone serves JSON on port 3333, and the web app alone cannot
  * sign anyone in.
  */
-import { spawn } from 'node:child_process'
+import { spawn, exec } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -127,3 +127,26 @@ console.log('only returns JSON, so it is not the page you sign in from.\n')
 
 start('api', rootDir, ['run', 'dev'])
 start('web', frontendDir, ['run', 'dev'])
+
+// Print an unmissable reminder and auto-open the browser after the API banner finishes loading
+setTimeout(() => {
+  console.log('\n======================================================')
+  console.log('  🎨 CAREZONE LOGIN PAGE (OPEN THIS IN BROWSER):')
+  console.log(`     👉 http://localhost:${WEB_PORT}`)
+  console.log('------------------------------------------------------')
+  console.log('  ⚠️ NOTE: Do NOT open port 3333 in your browser.')
+  console.log('     Port 3333 only returns raw API data.')
+  console.log('======================================================\n')
+
+  try {
+    const openCmd = isWindows
+      ? `start http://localhost:${WEB_PORT}`
+      : process.platform === 'darwin'
+        ? `open http://localhost:${WEB_PORT}`
+        : `xdg-open http://localhost:${WEB_PORT}`
+    exec(openCmd)
+  } catch {
+    // If auto-opening browser fails, user can click the printed link
+  }
+}, 2500)
+

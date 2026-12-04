@@ -16,9 +16,10 @@
 # Free tier warnings:
 #  - The API sleeps after ~15 minutes of inactivity; the first request can
 #    take 30-60 seconds.
-#  - The filesystem is ephemeral. Files uploaded to public/uploads or
-#    storage/proofs are lost on every deploy/restart. Use Cloudinary/S3 if
-#    uploads must survive.
+#  - The filesystem is ephemeral. Without object storage, files uploaded to
+#    public/uploads or storage/proofs are lost on every deploy/restart.
+#    Configure the S3_* vars below (S3-compatible storage such as R2, Spaces,
+#    B2, or S3) to make uploads durable.
 # ---------------------------------------------------------------------------
 services:
   - type: web
@@ -106,6 +107,21 @@ services:
         sync: false
       - key: REQUIRE_EMAIL_VERIFICATION
         value: "false"
+
+      # Optional but recommended: durable uploads (S3-compatible object storage).
+      # When all four are set, images/proofs are stored outside the ephemeral disk.
+      # S3_ENDPOINT examples: https://<account>.r2.cloudflarestorage.com (R2),
+      # https://s3.<region>.amazonaws.com (S3), https://<region>.digitaloceanspaces.com.
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        value: auto
 
   - type: web
     name: carezone-web

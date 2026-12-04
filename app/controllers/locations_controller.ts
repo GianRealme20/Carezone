@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import Municipality from '../models/municipality.js'
 import Barangay from '../models/barangay.js'
+import { recordAudit } from '../helpers/audit.js'
 
 export default class LocationsController {
   // ---------------------------------------------------------------- public
@@ -39,6 +40,12 @@ export default class LocationsController {
       return ctx.response.badRequest({ message: 'name is required' })
     }
     const municipality = await Municipality.create({ ...data, isActive: true })
+    await recordAudit(ctx, {
+      entity: 'municipality',
+      action: 'create',
+      entityId: municipality._id,
+      summary: `Municipality created: ${municipality.name}`,
+    })
     return ctx.response.created({ municipality })
   }
 
@@ -48,6 +55,13 @@ export default class LocationsController {
     if (!municipality) {
       return ctx.response.notFound({ message: 'Municipality not found' })
     }
+    await recordAudit(ctx, {
+      entity: 'municipality',
+      action: 'update',
+      entityId: municipality._id,
+      summary: `Municipality updated: ${municipality.name}`,
+      metadata: { fields: Object.keys(data) },
+    })
     return ctx.response.ok({ municipality })
   }
 
@@ -57,6 +71,12 @@ export default class LocationsController {
       return ctx.response.notFound({ message: 'Municipality not found' })
     }
     await Barangay.deleteMany({ municipalityId: municipality._id })
+    await recordAudit(ctx, {
+      entity: 'municipality',
+      action: 'delete',
+      entityId: ctx.params.id,
+      summary: `Municipality deleted: ${municipality.name}`,
+    })
     return ctx.response.ok({ message: 'Municipality deleted' })
   }
 
@@ -66,6 +86,13 @@ export default class LocationsController {
       return ctx.response.badRequest({ message: 'name and municipalityId are required' })
     }
     const barangay = await Barangay.create({ ...data, isActive: true })
+    await recordAudit(ctx, {
+      entity: 'barangay',
+      action: 'create',
+      entityId: barangay._id,
+      summary: `Barangay created: ${barangay.name}`,
+      metadata: { district: barangay.district, municipalityId: barangay.municipalityId },
+    })
     return ctx.response.created({ barangay })
   }
 
@@ -75,6 +102,13 @@ export default class LocationsController {
     if (!barangay) {
       return ctx.response.notFound({ message: 'Barangay not found' })
     }
+    await recordAudit(ctx, {
+      entity: 'barangay',
+      action: 'update',
+      entityId: barangay._id,
+      summary: `Barangay updated: ${barangay.name}`,
+      metadata: { fields: Object.keys(data) },
+    })
     return ctx.response.ok({ barangay })
   }
 
@@ -83,6 +117,12 @@ export default class LocationsController {
     if (!barangay) {
       return ctx.response.notFound({ message: 'Barangay not found' })
     }
+    await recordAudit(ctx, {
+      entity: 'barangay',
+      action: 'delete',
+      entityId: ctx.params.id,
+      summary: `Barangay deleted: ${barangay.name}`,
+    })
     return ctx.response.ok({ message: 'Barangay deleted' })
   }
 }

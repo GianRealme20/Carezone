@@ -17,6 +17,19 @@ const reportSchema = new mongoose.Schema(
     images: [{ type: String }],
     contactNumber: { type: String },
     notes: { type: String },
+    rescueNotes: { type: String },
+    rescueProofImages: [{ type: String }],
+    rescuedAt: { type: Date },
+    verification: {
+      status: {
+        type: String,
+        enum: ['unverified', 'verified', 'flagged'],
+        default: 'unverified',
+      },
+      notes: { type: String },
+      verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      verifiedAt: { type: Date },
+    },
   },
   {
     timestamps: true,

@@ -16,6 +16,14 @@ import testUtils from '@adonisjs/core/services/test_utils'
 export const plugins: Config['plugins'] = [assert(), apiClient(), pluginAdonisJS(app)]
 
 /**
+ * Mongoose and the test HTTP server can leave open handles on Windows, which
+ * makes Node exit with a native crash code after a successful run. Force the
+ * process to exit once Japa has printed the summary so `npm test` reports the
+ * real test result.
+ */
+export const forceExit = true
+
+/**
  * Configure lifecycle function to run before and after all the
  * tests.
  *

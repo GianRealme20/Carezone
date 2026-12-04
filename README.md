@@ -59,6 +59,19 @@ APP_URL=http://localhost:5173
 # Public URL of this API
 API_URL=http://localhost:3333
 
+# Optional: durable uploads. When all four are set, images and private proofs
+# go to an S3-compatible bucket instead of the ephemeral local filesystem.
+# Works with AWS S3, Cloudflare R2, DigitalOcean Spaces, MinIO, Backblaze B2, etc.
+S3_BUCKET=
+S3_ACCESS_KEY_ID=
+S3_SECRET_ACCESS_KEY=
+S3_ENDPOINT=
+S3_REGION=auto
+# Optional: public base URL when the bucket serves files directly instead of
+# through this API's /uploads route.
+S3_PUBLIC_BASE_URL=
+S3_FORCE_PATH_STYLE=false
+
 # PayMongo (GCash). Leave the keys blank for the manual proof-of-payment flow.
 PAYMONGO_SECRET_KEY=
 PAYMONGO_PUBLIC_KEY=
@@ -113,10 +126,21 @@ npm run dev
 The API runs on <http://localhost:3333>.
 Health check: <http://localhost:3333/health>
 
-### Web frontend (login page + dashboard)
+### Web frontend (role-based workflows)
 
 A React + TypeScript frontend lives in [`frontend/`](./frontend/README.md). It
-contains the sign-in screen, dashboard, and animal list.
+contains the sign-in screen plus a workspace tailored to each role: role-aware
+navigation, rescue reports, the adoption state machine, foster care, medical
+records, donations, notifications, profile settings, and admin user/barangay
+management. The demo role buttons on the login screen sign you in instantly.
+
+Signed-out visitors can browse adoptable animals at **`/browse`** without an
+account. Signed-in roles get actionable daily screens: rescuers verify reports
+and record proof/notes, barangay officials verify reports, staff schedule home
+visits and record vaccination/follow-up, adopters acknowledge visits and apply,
+and donors can view/print receipts. Staff and admins also get inbox messaging,
+a visit/vaccination calendar, and an audit log; admins can filter that log in
+**Audit** from the sidebar.
 
 **Start everything with one command** (from the project root):
 
@@ -200,6 +224,8 @@ Supporting files:
 - `app/helpers/tokens.ts` – hashed email-verification and password-reset tokens
 - `app/helpers/paymongo_signature.ts` – PayMongo webhook signature verification
 - `app/helpers/rate_limiter.ts` – in-memory fixed-window limiter
+- `app/helpers/audit.ts` – records admin/staff actions in `AuditLog`
+- `app/services/storage_service.ts` – local/S3-compatible upload storage
 - `app/services/mail_service.ts` – SMTP email (or console fallback in development)
 - `app/services/notification_service.ts` – persists notifications + SSE push
 - `app/services/paymongo_service.ts` – GCash checkout sessions + webhook checks
@@ -217,20 +243,30 @@ Proof-of-payment files (`folder=proofs`) are **private**: they are stored in
 `storage/proofs` (outside `public`) and can only be downloaded by staff through
 `GET /proofs/:filename`.
 
+When `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_ENDPOINT`
+are all set, uploads and proofs are written to an S3-compatible bucket instead.
+Public images are returned through the normal `/uploads/*` URL (or
+`S3_PUBLIC_BASE_URL` when configured); private proofs still require the
+authenticated `/proofs/:filename` route. This is what makes uploads survive a
+Render restart/deploy.
+
 ### Database collections (Mongoose models)
 
-| Model           | Collection       | Used by                            |
-| --------------- | ---------------- | ---------------------------------- |
-| `User`          | `users`          | auth, users, rescuers              |
-| `Animal`        | `animals`        | animals, reports.rescue, adoptions |
-| `Report`        | `reports`        | stray reports and rescue workflow  |
-| `Adoption`      | `adoptions`      | adoption workflow                  |
-| `Foster`        | `fosters`        | foster assignments                 |
-| `MedicalRecord` | `medicalrecords` | vaccination / treatment records    |
-| `Donation`      | `donations`      | monetary and in-kind donations     |
-| `Notification`  | `notifications`  | in-app notifications               |
-| `Municipality`  | `municipalities` | location data                      |
-| `Barangay`      | `barangays`      | location data                      |
+| Model            | Collection        | Used by                            |
+| ---------------- | ----------------- | ---------------------------------- |
+| `User`           | `users`           | auth, users, rescuers              |
+| `Animal`         | `animals`         | animals, reports.rescue, adoptions |
+| `Report`         | `reports`         | stray reports and rescue workflow  |
+| `Adoption`       | `adoptions`       | adoption workflow                  |
+| `Foster`         | `fosters`         | foster assignments                 |
+| `MedicalRecord`  | `medicalrecords`  | vaccination / treatment records    |
+| `Donation`       | `donations`       | monetary and in-kind donations     |
+| `DonationReceipt`| `donationreceipts`| printed/recorded donation receipts |
+| `Notification`   | `notifications`   | in-app notifications               |
+| `Message`        | `messages`        | report/adoption coordination inbox |
+| `AuditLog`       | `auditlogs`       | admin-visible action trail         |
+| `Municipality`   | `municipalities`  | location data                      |
+| `Barangay`       | `barangays`       | location data                      |
 
 Indexes are declared on the schemas (`status`, `type`, `barangayId`,
 `createdAt`, user/animal foreign keys, token lookups, etc.). Run
@@ -269,6 +305,9 @@ Indexes are declared on the schemas (`status`, `type`, `barangayId`,
 | GET    | `/auth/google/redirect`               | Start Google OAuth sign-in     |
 | GET    | `/auth/google/callback`               | Google OAuth callback          |
 
+The signed-out web app at **`/browse`** uses only the public animal and barangay
+lists above. Animal photos are public; proof images are not.
+
 ### Authenticated
 
 - `POST /auth/logout`, `GET /auth/me`, `PUT /auth/profile`, `POST /auth/change-password`
@@ -282,6 +321,9 @@ Indexes are declared on the schemas (`status`, `type`, `barangayId`,
 - `GET /fosters`, `GET /fosters/:id`
 - `GET /medical-records`, `GET /medical-records/:id`
 - `GET /rescuers` (rescue team only)
+- Messaging: `GET /messages`, `GET/POST /messages/:threadType/:threadId`
+  (`threadType` is `report` or `adoption`). Threads are limited to the reporter/adopter
+  and staff/admin; unread counts are tracked per user.
 
 List/detail endpoints return only the caller's own records unless the caller is
 staff/admin (donations, adoptions, fosters, reports).
@@ -289,11 +331,16 @@ staff/admin (donations, adoptions, fosters, reports).
 ### Staff / admin
 
 - Animal records: `POST /animals`, `PUT/DELETE /animals/:id`
-- Rescue: `POST /reports/:id/assign|rescue|reject|close`, `POST /animals/:id/publish`
-- Adoption: `POST /adoptions/:id/approve|schedule-visit|complete-visit|finalize|reject`
+- Rescue: `POST /reports/:id/assign|verify|rescue|reject|close`, `POST /animals/:id/publish`
+- Adoption: `POST /adoptions/:id/approve|schedule-visit|complete-visit|finalize|reject`,
+  `PUT /adoptions/:id/records`, `POST /adoptions/:id/acknowledge-visit` (adopter)
+- Vaccination: `GET /animals/vaccination-due`, `POST /animals/:id/vaccination`
+- Calendar: `GET /calendar` (home visits, follow-ups, vaccination due dates)
 - Medical records: `POST /medical-records`, `PUT/DELETE /medical-records/:id`
 - Fosters: `POST /fosters`, `POST /fosters/:id/complete|cancel`, `DELETE /fosters/:id`
-- Donations: `POST /donations/:id/verify`, `GET /proofs/:filename`
+- Donations: `POST /donations/:id/verify`, `POST/GET /donations/:id/receipt`,
+  `GET /proofs/:filename`
+- Audit: `GET /audit` (admin only; filters by action/entity/actor/date)
 - Admin: user CRUD and municipality/barangay CRUD
 
 ### Pagination
@@ -375,8 +422,13 @@ accepts the payload so local testing remains possible.
   states. Steps cannot be skipped.
 - Finalizing an adoption updates the animal to `adopted` and runs inside a
   MongoDB transaction (when supported) so concurrent requests cannot double
-  adopt or exceed the 2-animal limit.
+  adopt or exceed the 2-animal limit. Finalization requires the adopter to
+  acknowledge the completed home visit first.
 - Adoption applications can only be edited/cancelled by their owner (or staff/admin).
+- Report verification/rescue and donation receipt issuance are audited, and
+  receipts are issued once per donation (repeat requests return the same receipt).
+- Message threads are scoped to the related report/adoption; only the reporter/
+  adopter and staff/admin can read or write them.
 - Medical records automatically update `isVaccinated` / `isSpayedNeutered`.
 - Fosters require an existing, non-adopted animal and an active user; an animal
   can only have one active foster at a time.
@@ -452,8 +504,12 @@ Windows Terminal / PowerShell window instead of the VS Code terminal. The
 servers belong to that window, so the editor can close freely.
 
 The test suite covers token hashing, pagination, rate limiting, PayMongo
-signatures, health/info routes, and auth input validation. Database-backed
-flows need a running MongoDB to test end-to-end.
+signatures, health/info routes, auth input validation, and database-backed
+workflows (rescue → animal/audit, adoption state machine with adopter
+acknowledgement, donation receipts, and messaging/unread tracking). The
+workflow tests create uniquely tagged users/records and delete them afterward;
+they never truncate shared collections. A running MongoDB is required for those
+tests.
 
 ### Production build (local test)
 
@@ -565,11 +621,13 @@ Free-tier warnings:
 
 - The service sleeps after ~15 minutes of inactivity; the first request after
   that can take 30–60 seconds.
-- The filesystem is **ephemeral**. Files uploaded to `public/uploads` or
-  `storage/proofs` are lost on deploy/restart. Use Cloudinary/S3 or a paid
-  persistent disk if uploads must survive.
+- The filesystem is **ephemeral**. Without the `S3_*` variables, files uploaded
+  to `public/uploads` or `storage/proofs` are lost on deploy/restart. Set the
+  `S3_*` variables (R2/S3/Spaces/B2/MinIO) so uploads survive restarts.
 - The in-memory rate limiter and SSE notification hub only work on a single
   instance. Fine for the free single-instance demo.
+- Messaging and coordination are stored in MongoDB, but live unread updates
+  currently require polling/notifications rather than a shared push bus.
 - Set `SESSION_SAME_SITE=none` only when the frontend and API are on different
   sites. It requires HTTPS (Render provides it).
 
@@ -577,13 +635,12 @@ Free-tier warnings:
 
 ## 6. Still missing / recommended next features
 
-1. **Frontend / mobile app** – this repository is API-only. Email links assume
-   frontend routes `/verify-email` and `/reset-password` exist.
-2. **Soft deletes / audit trail** – deletes are permanent and not logged.
+1. **Native mobile app** – the responsive web frontend covers the role
+   workflows; a native app would need its own build and store release.
+2. **Live shelter pilot** – the workflows are implemented and tested in code,
+   but they still need to be validated with a real shelter client.
 3. **Multi-instance infrastructure** – the SSE notification hub and rate
    limiter are in-memory. Use Redis pub/sub and a shared counter store when
    running more than one API instance.
 4. **Public homepage stats** – `/stats/dashboard` requires login; add a small
    public summary endpoint if the landing page needs counts.
-5. **Broader automated coverage** – add database-backed functional tests for
-   the adoption, rescue, and donation workflows.

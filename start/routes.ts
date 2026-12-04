@@ -23,6 +23,9 @@ const FostersController = () => import('#controllers/fosters_controller')
 const StatsController = () => import('#controllers/stats_controller')
 const NotificationsController = () => import('#controllers/notifications_controller')
 const UploadsController = () => import('#controllers/uploads_controller')
+const MessagesController = () => import('#controllers/messages_controller')
+const AuditController = () => import('#controllers/audit_controller')
+const CalendarController = () => import('#controllers/calendar_controller')
 
 const adminOnly = middleware.role({ roles: ['admin'] })
 const staffOnly = middleware.role({ roles: ['admin', 'staff'] })
@@ -86,6 +89,12 @@ router.get('/municipalities/:municipalityId/barangays', [
 
 router.get('/animals', [AnimalsController, 'index'])
 router.get('/animals/available/list', [AnimalsController, 'available'])
+// Staff-only and defined before /animals/:id so "vaccination-due" is not
+// interpreted as an animal id.
+router
+  .get('/animals/vaccination-due', [AnimalsController, 'vaccinationDue'])
+  .use(middleware.auth())
+  .use(staffOnly)
 router.get('/animals/:id', [AnimalsController, 'show'])
 
 // Anyone (even unauthenticated) can submit a stray report, but the endpoint
@@ -173,6 +182,11 @@ router
     router.get('/stats/dashboard', [StatsController, 'dashboard'])
     router.get('/stats/by-district', [StatsController, 'byDistrict'])
 
+    // Conversation inbox and per-report / per-adoption threads.
+    router.get('/messages', [MessagesController, 'index'])
+    router.get('/messages/:threadType/:threadId', [MessagesController, 'show'])
+    router.post('/messages/:threadType/:threadId', [MessagesController, 'store'])
+
     // Reports
     router.get('/reports', [ReportsController, 'index'])
     router.get('/reports/:id', [ReportsController, 'show'])
@@ -184,10 +198,15 @@ router
     router.post('/adoptions/inquire', [AdoptionsController, 'inquire'])
     router.post('/adoptions/:id/apply', [AdoptionsController, 'submitApplication'])
     router.post('/adoptions/:id/cancel', [AdoptionsController, 'cancel'])
+    router.post('/adoptions/:id/acknowledge-visit', [
+      AdoptionsController,
+      'acknowledgeHomeVisit',
+    ])
 
     // Donations
     router.get('/donations', [DonationsController, 'index'])
     router.get('/donations/:id', [DonationsController, 'show'])
+    router.get('/donations/:id/receipt', [DonationsController, 'showReceipt'])
     router.post('/donations', [DonationsController, 'store'])
     router.post('/donations/paymongo/create', [DonationsController, 'createPaymongoCheckout'])
 
@@ -209,11 +228,14 @@ router
       .group(() => {
         router.post('/reports/:id/assign', [ReportsController, 'assign'])
         router.post('/reports/:id/rescue', [ReportsController, 'rescue'])
+        router.post('/reports/:id/verify', [ReportsController, 'verify'])
         router.post('/reports/:id/reject', [ReportsController, 'reject'])
         router.post('/reports/:id/close', [ReportsController, 'close'])
         router.post('/animals/:id/publish', [AnimalsController, 'publish'])
       })
       .use(rescueTeam)
+
+    router.get('/calendar', [CalendarController, 'index']).use(staffOnly)
 
     /*
      * Adoption workflow (staff / admin)
@@ -225,6 +247,7 @@ router
         router.post('/adoptions/:id/complete-visit', [AdoptionsController, 'completeHomeVisit'])
         router.post('/adoptions/:id/finalize', [AdoptionsController, 'finalizeAdoption'])
         router.post('/adoptions/:id/reject', [AdoptionsController, 'reject'])
+        router.put('/adoptions/:id/records', [AdoptionsController, 'updateRecords'])
       })
       .use(staffOnly)
 
@@ -237,6 +260,8 @@ router
         router.put('/animals/:id', [AnimalsController, 'update'])
         router.delete('/animals/:id', [AnimalsController, 'destroy'])
 
+        router.post('/animals/:id/vaccination', [AnimalsController, 'recordVaccination'])
+
         router.post('/medical-records', [MedicalRecordsController, 'store'])
         router.put('/medical-records/:id', [MedicalRecordsController, 'update'])
         router.delete('/medical-records/:id', [MedicalRecordsController, 'destroy'])
@@ -247,6 +272,7 @@ router
         router.delete('/fosters/:id', [FostersController, 'destroy'])
 
         router.post('/donations/:id/verify', [DonationsController, 'verify'])
+        router.post('/donations/:id/receipt', [DonationsController, 'issueReceipt'])
 
         // Private proof-of-payment files (never served by the static server).
         router.get('/proofs/:filename', [UploadsController, 'showProof'])
@@ -258,6 +284,8 @@ router
      */
     router
       .group(() => {
+        router.get('/audit', [AuditController, 'index'])
+
         router.get('/users', [UsersController, 'index'])
         router.get('/users/:id', [UsersController, 'show'])
         router.post('/users', [UsersController, 'store'])

@@ -3,6 +3,7 @@ import Foster from '../models/foster.js'
 import Animal from '../models/animal.js'
 import User from '../models/user.js'
 import { currentUserId, isStaff } from '../helpers/auth.js'
+import { recordAudit } from '../helpers/audit.js'
 import { paginatedResult } from '../helpers/pagination.js'
 import notificationService from '../services/notification_service.js'
 
@@ -98,6 +99,14 @@ export default class FostersController {
       `/fosters/${foster._id}`
     )
 
+    await recordAudit(ctx, {
+      entity: 'foster',
+      action: 'create',
+      entityId: foster._id,
+      summary: `Foster placement created for ${animal.name ?? animal.type}`,
+      metadata: { animalId: animal._id, fosterId: data.fosterId, startDate: data.startDate },
+    })
+
     return ctx.response.created({ foster })
   }
 
@@ -126,6 +135,14 @@ export default class FostersController {
       await animal.save()
     }
 
+    await recordAudit(ctx, {
+      entity: 'foster',
+      action: 'complete',
+      entityId: foster._id,
+      summary: 'Foster placement completed',
+      changes: { status: { from: 'active', to: 'completed' } },
+    })
+
     return ctx.response.ok({ foster })
   }
 
@@ -152,6 +169,14 @@ export default class FostersController {
       await animal.save()
     }
 
+    await recordAudit(ctx, {
+      entity: 'foster',
+      action: 'update',
+      entityId: foster._id,
+      summary: 'Foster placement cancelled',
+      changes: { status: { from: 'active', to: 'cancelled' } },
+    })
+
     return ctx.response.ok({ foster })
   }
 
@@ -164,6 +189,13 @@ export default class FostersController {
     if (!foster) {
       return ctx.response.notFound({ message: 'Foster record not found' })
     }
+    await recordAudit(ctx, {
+      entity: 'foster',
+      action: 'delete',
+      entityId: ctx.params.id,
+      summary: 'Foster record deleted',
+      metadata: { animalId: foster.animalId, fosterId: foster.fosterId },
+    })
     return ctx.response.ok({ message: 'Foster record deleted' })
   }
 }
