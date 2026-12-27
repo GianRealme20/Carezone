@@ -325,3 +325,29 @@ export interface DistrictStat {
   _id: string | null
   reports: number
 }
+
+export interface PublicStats {
+  availableAnimals: number
+  adoptedAnimals: number
+  animalsInCare: number
+  catsAvailable: number
+  dogsAvailable: number
+  totalReportsResolved: number
+  totalDonations: number
+}
+
+export interface PublicStatsResponse {
+  stats: PublicStats
+}
+
+export interface SystemStatus {
+  nodeEnv: string
+  databaseConnected: boolean
+  durableUploads: boolean
+  storageDriver: string
+  smtpConfigured: boolean
+  googleConfigured: boolean
+  requireEmailVerification: boolean
+  paymongoConfigured: boolean
+  publicUrl: string | null
+}

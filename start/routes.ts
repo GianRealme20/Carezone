@@ -63,7 +63,7 @@ router.get('/api', async () => {
       medicalRecords: 'GET /medical-records',
       locations: 'GET /municipalities, GET /barangays',
       notifications: 'GET /notifications',
-      stats: 'GET /stats/dashboard',
+      stats: 'GET /stats/dashboard, GET /stats/public',
     },
     health: 'GET /health',
   }
@@ -78,6 +78,9 @@ router.get('/health', async () => ({
   status: 'ok',
   database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
 }))
+
+// Public landing-page numbers (no personal data).
+router.get('/stats/public', [StatsController, 'publicSummary'])
 
 router.get('/municipalities', [LocationsController, 'municipalities'])
 router.get('/barangays', [LocationsController, 'allBarangays'])
@@ -181,6 +184,7 @@ router
     // Stats
     router.get('/stats/dashboard', [StatsController, 'dashboard'])
     router.get('/stats/by-district', [StatsController, 'byDistrict'])
+    router.get('/stats/system', [StatsController, 'systemStatus']).use(adminOnly)
 
     // Conversation inbox and per-report / per-adoption threads.
     router.get('/messages', [MessagesController, 'index'])
@@ -198,10 +202,7 @@ router
     router.post('/adoptions/inquire', [AdoptionsController, 'inquire'])
     router.post('/adoptions/:id/apply', [AdoptionsController, 'submitApplication'])
     router.post('/adoptions/:id/cancel', [AdoptionsController, 'cancel'])
-    router.post('/adoptions/:id/acknowledge-visit', [
-      AdoptionsController,
-      'acknowledgeHomeVisit',
-    ])
+    router.post('/adoptions/:id/acknowledge-visit', [AdoptionsController, 'acknowledgeHomeVisit'])
 
     // Donations
     router.get('/donations', [DonationsController, 'index'])
@@ -276,6 +277,7 @@ router
 
         // Private proof-of-payment files (never served by the static server).
         router.get('/proofs/:filename', [UploadsController, 'showProof'])
+        router.get('/uploads/status', [UploadsController, 'storageStatus'])
       })
       .use(staffOnly)
 

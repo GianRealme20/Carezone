@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react'
  * it is NOT how the deployed system works. In production, the static web host
  * performs the same /api/* rewrite to the API service (see render.yaml).
  */
-const API_TARGET = process.env.API_PROXY_TARGET ?? 'http://localhost:3333'
+const API_TARGET = process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3333'
 
 export default defineConfig({
   plugins: [react()],

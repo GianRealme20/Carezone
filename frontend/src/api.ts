@@ -16,9 +16,11 @@ import type {
   MessageThread,
   Municipality,
   PaginationMeta,
+  PublicStatsResponse,
   Ref,
   Report,
   Rescuer,
+  SystemStatus,
   User,
   VaccinationDueResponse,
 } from './types'
@@ -288,7 +290,9 @@ export type DonationPayload = {
   proofOfPayment?: string
 }
 
-export type MedicalRecordPayload = Partial<Omit<MedicalRecord, '_id' | 'animalId' | 'recordedBy' | 'createdAt'>> & {
+export type MedicalRecordPayload = Partial<
+  Omit<MedicalRecord, '_id' | 'animalId' | 'recordedBy' | 'createdAt'>
+> & {
   animalId: string
 }
 
@@ -384,6 +388,18 @@ export const api = {
     return request<{ byDistrict: DistrictStat[] }>('/stats/by-district')
   },
 
+  publicStats() {
+    return request<PublicStatsResponse>('/stats/public')
+  },
+
+  systemStatus() {
+    return request<{ system: SystemStatus }>('/stats/system')
+  },
+
+  uploadStatus() {
+    return request<{ durable: boolean; driver: string }>('/uploads/status')
+  },
+
   // --------------------------------------------------------------- animals
   animals(query: ListQuery = {}) {
     return request<AnimalsResponse>(`/animals${buildQuery(query)}`)
@@ -416,9 +432,7 @@ export const api = {
   },
 
   vaccinationDue(withinDays = 30) {
-    return request<VaccinationDueResponse>(
-      `/animals/vaccination-due${buildQuery({ withinDays })}`
-    )
+    return request<VaccinationDueResponse>(`/animals/vaccination-due${buildQuery({ withinDays })}`)
   },
 
   recordVaccination(id: string, payload: VaccinationPayload) {
@@ -451,10 +465,7 @@ export const api = {
     })
   },
 
-  rescueReport(
-    id: string,
-    payload?: { rescueNotes?: string; rescueProofImages?: string[] }
-  ) {
+  rescueReport(id: string, payload?: { rescueNotes?: string; rescueProofImages?: string[] }) {
     return request<{ report: Report; animal: Animal }>(`/reports/${id}/rescue`, {
       method: 'POST',
       body: JSON.stringify(payload ?? {}),
@@ -707,7 +718,10 @@ export const api = {
     })
   },
 
-  updateMunicipality(id: string, payload: { name?: string; province?: string; isActive?: boolean }) {
+  updateMunicipality(
+    id: string,
+    payload: { name?: string; province?: string; isActive?: boolean }
+  ) {
     return request<{ municipality: Municipality }>(`/municipalities/${id}`, {
       method: 'PUT',
       body: JSON.stringify(payload),

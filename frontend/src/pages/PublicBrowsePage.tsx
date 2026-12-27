@@ -1,12 +1,8 @@
 import { useState } from 'react'
 import { api } from '../api'
-import {
-  EmptyState,
-  ErrorBanner,
-  PageHeader,
-} from '../components/ui'
+import { EmptyState, ErrorBanner, PageHeader } from '../components/ui'
 import { useResource } from '../hooks'
-import type { Animal } from '../types'
+import type { Animal, PublicStats } from '../types'
 
 interface PublicBrowsePageProps {
   signedIn: boolean
@@ -29,18 +25,20 @@ export default function PublicBrowsePage({ signedIn, onSignIn, onAdopt }: Public
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const { data, loading, error: loadError } = useResource(
-    async () => {
-      const response = await api.animals({
-        status: 'available_for_adoption',
-        type: type || undefined,
-        search: search.trim() || undefined,
-        limit: 100,
-      })
-      return response.animals
-    },
-    [type, search]
-  )
+  const {
+    data,
+    loading,
+    error: loadError,
+  } = useResource(async () => {
+    const response = await api.animals({
+      status: 'available_for_adoption',
+      type: type || undefined,
+      search: search.trim() || undefined,
+      limit: 100,
+    })
+    return response.animals
+  }, [type, search])
+  const { data: stats } = useResource<PublicStats>(async () => (await api.publicStats()).stats, [])
 
   const animals = data ?? []
 
@@ -84,6 +82,27 @@ export default function PublicBrowsePage({ signedIn, onSignIn, onAdopt }: Public
           title="Meet your new companion"
           subtitle="These rescued cats and dogs are healthy, vaccinated where possible, and waiting for a loving home."
         />
+
+        {stats ? (
+          <section className="stat-grid" aria-label="Carezone impact">
+            <article className="stat-card tone-green">
+              <span className="stat-value">{stats.availableAnimals}</span>
+              <span className="stat-label">Pets available now</span>
+            </article>
+            <article className="stat-card tone-teal">
+              <span className="stat-value">{stats.adoptedAnimals}</span>
+              <span className="stat-label">Happy adoptions</span>
+            </article>
+            <article className="stat-card tone-blue">
+              <span className="stat-value">{stats.animalsInCare}</span>
+              <span className="stat-label">Animals in care</span>
+            </article>
+            <article className="stat-card tone-amber">
+              <span className="stat-value">{stats.totalReportsResolved}</span>
+              <span className="stat-label">Stray reports resolved</span>
+            </article>
+          </section>
+        ) : null}
 
         <section className="card filters">
           <label className="field">
@@ -137,9 +156,7 @@ export default function PublicBrowsePage({ signedIn, onSignIn, onAdopt }: Public
                       .filter((value) => value && value !== 'unknown')
                       .join(' · ') || 'No details recorded'}
                   </p>
-                  {animal.description ? (
-                    <p className="animal-desc">{animal.description}</p>
-                  ) : null}
+                  {animal.description ? <p className="animal-desc">{animal.description}</p> : null}
                   <p className="animal-location">
                     📍{' '}
                     {animal.location ||
